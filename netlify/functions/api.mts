@@ -56,17 +56,42 @@ const data: Handler = async (req) => {
   const u = await requireUser(req);
   if (req.method === "GET") {
     const [row] = await db.select().from(userData).where(eq(userData.userId, u.id));
-    return json({ docs: row?.docs ?? {} });
+    return json({ docs: row?.docs ?? {}, version: row?.updatedAt?.toISOString() ?? null });
   }
   if (req.method === "PUT") {
     const raw = await req.text();
     if (raw.length > MAX_DATA_BYTES) throw new HttpError(413, "too_large", "Dados grandes demais.");
-    let docs: unknown;
-    try { docs = JSON.parse(raw).docs; } catch { throw new HttpError(400, "bad_json", "Requisição inválida."); }
+    let docs: unknown, baseVersion: unknown;
+    try { const payload = JSON.parse(raw); docs = payload.docs; baseVersion = payload.baseVersion; }
+    catch { throw new HttpError(400, "bad_json", "Requisição inválida."); }
     if (!docs || typeof docs !== "object" || Array.isArray(docs)) throw new HttpError(400, "bad_docs", "Dados inválidos.");
-    await db.insert(userData).values({ userId: u.id, docs, updatedAt: new Date() })
-      .onConflictDoUpdate({ target: userData.userId, set: { docs, updatedAt: new Date() } });
-    return json({ ok: true });
+
+    // Clientes com sincronização offline usam controle otimista de versão:
+    // uma gravação antiga nunca deve substituir silenciosamente dados mais recentes.
+    if (baseVersion !== undefined) {
+      const [current] = await db.select().from(userData).where(eq(userData.userId, u.id));
+      const currentVersion = current?.updatedAt?.toISOString() ?? null;
+      if (currentVersion !== baseVersion)
+        throw new HttpError(409, "sync_conflict", "Os dados foram alterados em outro dispositivo. Sincronização interrompida para proteger seus lançamentos.");
+      const now = new Date();
+      if (!current) {
+        const inserted = await db.insert(userData).values({ userId: u.id, docs, updatedAt: now })
+          .onConflictDoNothing().returning({ userId: userData.userId });
+        if (!inserted.length) throw new HttpError(409, "sync_conflict", "Os dados foram alterados em outro dispositivo. Tente sincronizar novamente.");
+      } else {
+        const updated = await db.update(userData).set({ docs, updatedAt: now })
+          .where(and(eq(userData.userId, u.id), eq(userData.updatedAt, current.updatedAt)))
+          .returning({ userId: userData.userId });
+        if (!updated.length) throw new HttpError(409, "sync_conflict", "Os dados foram alterados em outro dispositivo. Tente sincronizar novamente.");
+      }
+      return json({ ok: true, version: now.toISOString() });
+    }
+
+    // Compatibilidade com versões anteriores do aplicativo.
+    const now = new Date();
+    await db.insert(userData).values({ userId: u.id, docs, updatedAt: now })
+      .onConflictDoUpdate({ target: userData.userId, set: { docs, updatedAt: now } });
+    return json({ ok: true, version: now.toISOString() });
   }
   throw new HttpError(405, "method", "Método não permitido.");
 };
