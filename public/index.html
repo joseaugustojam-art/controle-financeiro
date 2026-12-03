@@ -332,7 +332,7 @@ function gtab(m){gmode=m;$('#gc').hidden=!m;$('#gb').textContent=m?'Criar acesso
 async function gsend(e){e.preventDefault();const m=$('#gmsg'),b=$('#gb');b.disabled=true;m.textContent='';
  try{const r=await CFAPI(gmode?'/register':'/login',{method:'POST',body:JSON.stringify({email:$('#ge').value,password:$('#gp').value,code:$('#gc').value})});localStorage.setItem('cf_tk',r.token);location.reload()}
  catch(err){m.textContent=err.message;b.disabled=false}}
-function sair(){localStorage.removeItem('cf_tk');location.reload()}
+function sair(){localStorage.removeItem('cf_tk');localStorage.removeItem('cf_uid');location.reload()}
 async function acesso(){
  if(!localStorage.getItem('cf_tk'))return false;
  try{await CFLOAD();return true}catch(e){if(e.status===401||e.status===403){localStorage.removeItem('cf_tk');$('#gmsg').textContent='Sessão expirada ou licença inativa. Entre novamente.'}else $('#gmsg').textContent='Sem conexão com o servidor. Tente novamente.';return false}}
