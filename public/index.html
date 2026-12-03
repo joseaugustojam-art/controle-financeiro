@@ -332,7 +332,7 @@ function gtab(m){gmode=m;$('#gc').hidden=!m;$('#gb').textContent=m?'Criar acesso
 async function gsend(e){e.preventDefault();const m=$('#gmsg'),b=$('#gb');b.disabled=true;m.textContent='';
  try{const r=await CFAPI(gmode?'/register':'/login',{method:'POST',body:JSON.stringify({email:$('#ge').value,password:$('#gp').value,code:$('#gc').value})});localStorage.setItem('cf_tk',r.token);location.reload()}
  catch(err){m.textContent=err.message;b.disabled=false}}
-function sair(){localStorage.removeItem('cf_tk');location.reload()}
+function sair(){localStorage.removeItem('cf_tk');localStorage.removeItem('cf_uid');location.reload()}
 async function acesso(){
  if(!localStorage.getItem('cf_tk'))return false;
  try{await CFLOAD();return true}catch(e){if(e.status===401||e.status===403){localStorage.removeItem('cf_tk');$('#gmsg').textContent='Sessão expirada ou licença inativa. Entre novamente.'}else $('#gmsg').textContent='Sem conexão com o servidor. Tente novamente.';return false}}
@@ -344,4 +344,25 @@ async function acesso(){
   let id=db&&u?await u.id():null;if(id){col=db.collection('data/users/'+id);cfg=col.doc('cfg');col.onSnapshot(s=>{rows=[];s.docs.forEach(d=>{const x=d.data();if(d.id=='cfg'){if(x.cats)Object.assign(C,x.cats)}else if(d.id=='licmap')lm=x;else rows.push({id:d.id,...x})});drawSoft()},e=>toast('⚠ '+e.message));}else $('#warn').hidden=false;
  }catch(e){$('#warn').hidden=false}
  draw();setTimeout(()=>{try{$('#v').classList.remove('anim')}catch(e){}},900);})();
-</script></body></html>
+</script><script>
+function cfShowSyncStatus(mode, message) {
+  const w = document.getElementById('warn');
+  if (!w) return;
+  if (mode === 'online') { w.hidden = true; return; }
+  w.hidden = false;
+  w.className = mode === 'conflict' ? 'card r' : 'card';
+  w.textContent = message || (mode === 'offline' ? 'Modo offline: seus dados ficam salvos neste aparelho e serão sincronizados quando a internet voltar.' : 'Sincronização pausada para proteger seus dados.');
+}
+window.addEventListener('cf-sync-status', e => cfShowSyncStatus(e.detail.mode, e.detail.message));
+if (window.CFOFFLINE) cfShowSyncStatus('offline', 'Modo offline: dados salvos neste aparelho. Novos lançamentos serão sincronizados quando a internet voltar.');
+if (window.CFSYNC_CONFLICT) cfShowSyncStatus('conflict', 'Há alterações concorrentes. Seus dados locais foram preservados e a sincronização foi pausada para evitar perda de informações.');
+</script><script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {
+      // O aplicativo continua funcionando normalmente se o registro falhar.
+    });
+  });
+}
+</script>
+</body></html>

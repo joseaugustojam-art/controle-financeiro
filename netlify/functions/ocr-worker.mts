@@ -35,7 +35,6 @@ export default async (req: Request) => {
         msg = await client.messages.create({
           model: MODELS[i],
           max_tokens: 16000,
-          temperature: 0,
           tools: [TOOL],
           tool_choice: { type: "tool", name: TOOL.name },
           messages: [{
@@ -49,7 +48,7 @@ export default async (req: Request) => {
         break;
       } catch (err: any) {
         const d = String(err?.error?.error?.message || err?.message || "");
-        if (i < MODELS.length - 1 && err?.status === 400 && /model/i.test(d)) continue;
+        if (i < MODELS.length - 1 && (err?.status === 400 || err?.status === 404) && /model/i.test(d)) continue;
         throw err;
       }
     }
@@ -59,12 +58,19 @@ export default async (req: Request) => {
   } catch (e: any) {
     console.error(e);
     const status = e?.status;
-    if (status === 429) return fail(id, "rate_limited", "Muitas leituras seguidas. Aguarde um minuto.");
-    if (status === 400) {
-      const detail = String(e?.error?.error?.message || e?.message || "").replace(/\s+/g, " ").slice(0, 180);
-      return fail(id, "ocr_400", `Leitura recusada pelo serviço de IA: ${detail}`);
-    }
-    return fail(id, "ocr_error", "Falha na leitura da fatura.");
+    const detail = String(e?.error?.error?.message || e?.message || "").replace(/\s+/g, " ").slice(0, 180);
+    if (status === 429) return fail(id, "rate_limited", "Limite do serviço de IA atingido. Aguarde e tente novamente.");
+    if (status === 401 || status === 403)
+      return fail(id, "ai_auth", "O serviço de IA recusou a autenticação. Verifique a chave ANTHROPIC_API_KEY nas variáveis do Netlify.");
+    if (status === 404)
+      return fail(id, "ai_model", `A Anthropic não encontrou o modelo configurado (HTTP 404): ${detail || "sem detalhes"}. Verifique ANTHROPIC_MODEL e a disponibilidade do modelo para esta chave.`);
+    if (status === 413)
+      return fail(id, "ai_payload", "A fatura é muito grande para processamento. Envie menos páginas ou imagens.");
+    if (status === 529 || status === 503)
+      return fail(id, "ai_busy", "O serviço de IA está temporariamente indisponível. Tente novamente em alguns minutos.");
+    if (status === 400)
+      return fail(id, "ocr_400", `A API de IA recusou a solicitação: ${detail}`);
+    return fail(id, "ocr_error", `Falha no serviço de IA${status ? ` (HTTP ${status})` : ""}. Consulte os logs da função ocr-worker no Netlify.`);
   } finally {
     await store.delete(id).catch(() => {});
   }
