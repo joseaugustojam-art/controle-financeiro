@@ -34,9 +34,10 @@
   }
   window.CFAPI = api;
   let docs = {}, baseDocs = {}, subs = [], timer = null, me = null, version = null;
-  let dirty = false, syncing = false, conflict = false, cacheKey = null;
+  let dirty = false, syncing = false, conflict = false, cacheKey = null, changeSeq = 0;
   const clone = d => JSON.parse(JSON.stringify(d || {}));
-  const equal = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+  const stable = v => v === undefined ? 'undefined' : v === null ? 'null' : Array.isArray(v) ? '[' + v.map(stable).join(',') + ']' : typeof v === 'object' ? '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + stable(v[k])).join(',') + '}' : JSON.stringify(v);
+  const equal = (a,b) => stable(a) === stable(b);
   const uid = () => Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
   const snap = () => ({ docs: Object.entries(docs).map(([id,d]) => ({ id, data: () => d })) });
   const notify = () => subs.forEach(f => f(snap()));
@@ -48,11 +49,11 @@
   const saveCache = async () => {
     if (cacheKey) await writeLocal(cacheKey, { me, docs: clone(docs), baseDocs: clone(baseDocs), version, dirty, savedAt: Date.now() });
   };
-  function mergeRemote(remote) {
-    const merged = clone(remote), ids = new Set([...Object.keys(baseDocs), ...Object.keys(docs), ...Object.keys(remote)]);
+  function mergeRemote(remote, localSnapshot = docs, baseSnapshot = baseDocs) {
+    const merged = clone(remote), ids = new Set([...Object.keys(baseSnapshot), ...Object.keys(localSnapshot), ...Object.keys(remote)]);
     const clashes = [];
     ids.forEach(id => {
-      const b = baseDocs[id], l = docs[id], r = remote[id];
+      const b = baseSnapshot[id], l = localSnapshot[id], r = remote[id];
       const lc = !equal(l, b), rc = !equal(r, b);
       if (lc && rc && !equal(l, r)) clashes.push(id);
       else if (lc) { if (l === undefined) delete merged[id]; else merged[id] = clone(l); }
@@ -62,10 +63,13 @@
   async function syncNow() {
     if (!me || !cacheKey || !navigator.onLine || syncing || conflict) return;
     syncing = true;
+    const seqAtStart = changeSeq;
+    const localAtStart = clone(docs);
+    const baseAtStart = clone(baseDocs);
     try {
       const remote = await api('/data');
       const remoteDocs = remote.docs || {};
-      const { merged, clashes } = mergeRemote(remoteDocs);
+      const { merged, clashes } = mergeRemote(remoteDocs, localAtStart, baseAtStart);
       if (clashes.length) {
         conflict = true; dirty = true; await saveCache();
         status('conflict', 'Há alterações diferentes neste aparelho e no servidor. Os dados locais foram preservados; não houve sobrescrita. Entre em contato com o suporte antes de continuar em outro aparelho.');
@@ -75,8 +79,13 @@
         const saved = await api('/data', { method: 'PUT', body: JSON.stringify({ docs: merged, baseVersion: remote.version ?? null }) });
         version = saved.version;
       } else version = remote.version ?? null;
-      docs = merged; baseDocs = clone(merged); dirty = false;
-      await saveCache(); notify(); status('online', 'Dados sincronizados.');
+      const latestLocal = docs;
+      baseDocs = clone(merged);
+      docs = changeSeq === seqAtStart ? merged : latestLocal;
+      dirty = !equal(docs, baseDocs);
+      await saveCache(); notify();
+      if (dirty) scheduleSync();
+      else status('online', 'Dados sincronizados.');
     } catch (e) {
       if (e.status === 409) {
         conflict = true; dirty = true; await saveCache();
@@ -89,6 +98,7 @@
     timer = setTimeout(() => { saveCache().then(syncNow); }, 350);
   };
   const flush = () => {
+    changeSeq++;
     dirty = true;
     return saveCache().then(() => {
       if (!navigator.onLine) status('offline', 'Sem internet: lançamento salvo neste aparelho. A sincronização ocorrerá quando a conexão voltar.');
