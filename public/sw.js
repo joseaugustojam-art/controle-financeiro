@@ -1,4 +1,5 @@
-const CACHE_NAME = 'gesfi-shell-v3';
+const CACHE_NAME = 'gesfi-shell-v4';
+const CHART_URL = 'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -13,7 +14,11 @@ const APP_SHELL = [
 self.addEventListener('install', event => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(APP_SHELL))
+      .then(async cache => {
+        await cache.addAll(APP_SHELL);
+        // O gráfico é carregado de CDN; tente guardá-lo também para uso offline.
+        await cache.add(CHART_URL).catch(() => null);
+      })
       .then(() => self.skipWaiting())
   );
 });
@@ -33,8 +38,24 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
 
+  if (request.method !== 'GET') return;
+
+  // Biblioteca de gráficos externa: cache-first para continuar disponível offline.
+  if (url.href === CHART_URL) {
+    event.respondWith(
+      caches.match(request).then(cached => cached || fetch(request).then(response => {
+        if (response.ok || response.type === 'opaque') {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
+        }
+        return response;
+      }))
+    );
+    return;
+  }
+
   // Nunca armazenar API, autenticação, tokens ou dados financeiros.
-  if (request.method !== 'GET' || url.origin !== self.location.origin ||
+  if (url.origin !== self.location.origin ||
       url.pathname.startsWith('/api/') || url.pathname.startsWith('/.netlify/')) {
     return;
   }
