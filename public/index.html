@@ -344,4 +344,13 @@ async function acesso(){
   let id=db&&u?await u.id():null;if(id){col=db.collection('data/users/'+id);cfg=col.doc('cfg');col.onSnapshot(s=>{rows=[];s.docs.forEach(d=>{const x=d.data();if(d.id=='cfg'){if(x.cats)Object.assign(C,x.cats)}else if(d.id=='licmap')lm=x;else rows.push({id:d.id,...x})});drawSoft()},e=>toast('⚠ '+e.message));}else $('#warn').hidden=false;
  }catch(e){$('#warn').hidden=false}
  draw();setTimeout(()=>{try{$('#v').classList.remove('anim')}catch(e){}},900);})();
-</script></body></html>
+</script><script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {
+      // O aplicativo continua funcionando normalmente se o registro falhar.
+    });
+  });
+}
+</script>
+</body></html>
