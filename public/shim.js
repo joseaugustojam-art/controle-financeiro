@@ -100,6 +100,7 @@
     if (!token) throw Object.assign(new Error('Faça login para continuar.'), { status: 401 });
     try {
       me = await api('/me');
+      localStorage.setItem('cf_uid', me.id);
       cacheKey = 'user:' + me.id;
       const local = await readLocal(cacheKey);
       const remote = await api('/data');
@@ -117,16 +118,11 @@
       if (!conflict) status('online', 'Dados sincronizados.');
     } catch (e) {
       if (e.status === 401 || e.status === 403) throw e;
-      const candidates = [];
-      // O identificador só é recuperado de um cache criado após autenticação online anterior.
-      const db = await openDB();
-      const all = await new Promise((resolve,reject) => {
-        const r = db.transaction(STORE).objectStore(STORE).openCursor(), a=[];
-        r.onsuccess=()=>{const c=r.result;if(c){if(String(c.key).startsWith('user:'))a.push(c.value);c.continue()}else resolve(a)};
-        r.onerror=()=>reject(r.error);
-      });
-      const cached = all.find(x => x && x.me && x.savedAt && Date.now()-x.savedAt <= 30*864e5);
-      if (!cached) throw e;
+      // Nunca escolher automaticamente outro perfil: o cache precisa corresponder ao último usuário autenticado.
+      const cachedId = localStorage.getItem('cf_uid');
+      if (!cachedId) throw e;
+      const cached = await readLocal('user:' + cachedId);
+      if (!cached || !cached.me || cached.me.id !== cachedId || !cached.savedAt || Date.now()-cached.savedAt > 30*864e5) throw e;
       me = cached.me; cacheKey = 'user:' + me.id;
       docs = clone(cached.docs || {}); baseDocs = clone(cached.baseDocs || {});
       version = cached.version ?? null; dirty = !!cached.dirty; conflict = false;
