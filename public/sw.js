@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gesfi-shell-v1';
+const CACHE_NAME = 'gesfi-shell-v2';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -39,15 +39,13 @@ self.addEventListener('fetch', event => {
     return;
   }
 
+  // A navegação offline é suportada apenas para a tela inicial do GESFI.
+  // Não substituir o cache da tela inicial por páginas como /admin ou /manual.
   if (request.mode === 'navigate') {
+    if (url.pathname !== '/' && url.pathname !== '/index.html') return;
+
     event.respondWith(
-      fetch(request).then(response => {
-        if (response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put('/index.html', copy));
-        }
-        return response;
-      }).catch(async () => {
+      fetch(request).then(response => response).catch(async () => {
         const cached = await caches.match('/index.html');
         return cached || new Response('GESFI indisponível offline. Conecte-se à internet para continuar.', {
           status: 503,
