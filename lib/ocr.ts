@@ -39,7 +39,7 @@ export function buildPrompt(meta: OcrMeta, texts: string[], cats: string[]) {
   const origem = (meta.multi || 1) > 1 ? `${meta.multi} fotos (páginas, na ordem em que foram escolhidas)` : meta.semImagens ? "o texto digital, página a página, de um PDF (sem imagens)" : meta.pdf ? "páginas de um PDF" : meta.slices ? "fatias sobrepostas (de cima para baixo) de UMA foto" : "a foto";
   const partes = [
     `Você é um transcritor de faturas de cartão de crédito brasileiras. Você recebeu ${origem} de uma fatura${meta.mes ? ` (mês de referência ${meta.mes})` : ""}.`,
-    `Sua tarefa é TRANSCREVER com fidelidade total cada linha de lançamento, chamando a ferramenta registrar_fatura.`,
+    `Sua tarefa é TRANSCREVER com fidelidade total cada linha de lançamento, chamando a ferramenta registrar_fatura. Responda SEMPRE chamando essa ferramenta (uma única vez, com todas as linhas), nunca apenas em texto.`,
     ``,
     `REGRAS DE FIDELIDADE (as mais importantes):`,
     `1. Copie descrições, datas e valores EXATAMENTE como estão impressos. Não corrija, não traduza, não abrevie, não complete, não reescreva em outro formato e não troque maiúsculas por minúsculas.`,

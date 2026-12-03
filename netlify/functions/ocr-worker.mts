@@ -10,6 +10,17 @@ async function fail(id: string, code: string, message: string) {
   await db.update(ocrJobs).set({ status: "error", code, message }).where(eq(ocrJobs.id, id));
 }
 
+// Se o modelo responder em texto (sem chamar a ferramenta), tenta aproveitar um JSON com "compras".
+function jsonFromText(content: any[]) {
+  const txt = content.filter((c) => c.type === "text").map((c) => c.text).join("\n");
+  const a = txt.indexOf("{"), b = txt.lastIndexOf("}");
+  if (a < 0 || b <= a) return null;
+  try {
+    const input = JSON.parse(txt.slice(a, b + 1));
+    return Array.isArray(input?.compras) ? { input } : null;
+  } catch { return null; }
+}
+
 export default async (req: Request) => {
   let id = "";
   try { id = String((await req.json()).id || ""); } catch { return; }
@@ -28,7 +39,8 @@ export default async (req: Request) => {
 
     const client = new Anthropic();
     // Modelo configurável (ANTHROPIC_MODEL); se o serviço não aceitar o modelo, tenta alternativas.
-    const MODELS = [...new Set([process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5", "claude-sonnet-4-5"])];
+    // Somente modelos suportados pelo Netlify AI Gateway.
+    const MODELS = [...new Set([process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5", "claude-sonnet-5-5", "claude-sonnet-4-6"])];
     let msg: any;
     for (let i = 0; i < MODELS.length; i++) {
       try {
@@ -36,7 +48,9 @@ export default async (req: Request) => {
           model: MODELS[i],
           max_tokens: 16000,
           tools: [TOOL],
-          tool_choice: { type: "tool", name: TOOL.name },
+          // Os modelos atuais não aceitam forçar a ferramenta (tool_choice "tool"/"any"): usa "auto"
+          // e o prompt instrui a chamar registrar_fatura.
+          tool_choice: { type: "auto" },
           messages: [{
             role: "user",
             content: [
@@ -48,11 +62,11 @@ export default async (req: Request) => {
         break;
       } catch (err: any) {
         const d = String(err?.error?.error?.message || err?.message || "");
-        if (i < MODELS.length - 1 && (err?.status === 400 || err?.status === 404) && /model/i.test(d)) continue;
+        if (i < MODELS.length - 1 && (err?.status === 400 || err?.status === 404) && /model|tool_choice/i.test(d)) continue;
         throw err;
       }
     }
-    const tool = msg.content.find((c: any) => c.type === "tool_use");
+    const tool = msg.content.find((c: any) => c.type === "tool_use" && c.name === TOOL.name) || jsonFromText(msg.content);
     if (!tool) return fail(id, "ocr_error", "Não foi possível ler a fatura.");
     await db.update(ocrJobs).set({ status: "done", result: normalizeResult(tool.input, cats) }).where(eq(ocrJobs.id, id));
   } catch (e: any) {
