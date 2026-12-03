@@ -48,7 +48,7 @@ export default async (req: Request) => {
         break;
       } catch (err: any) {
         const d = String(err?.error?.error?.message || err?.message || "");
-        if (i < MODELS.length - 1 && err?.status === 400 && /model/i.test(d)) continue;
+        if (i < MODELS.length - 1 && (err?.status === 400 || err?.status === 404) && /model/i.test(d)) continue;
         throw err;
       }
     }
@@ -63,7 +63,7 @@ export default async (req: Request) => {
     if (status === 401 || status === 403)
       return fail(id, "ai_auth", "O serviço de IA recusou a autenticação. Verifique a chave ANTHROPIC_API_KEY nas variáveis do Netlify.");
     if (status === 404)
-      return fail(id, "ai_model", "O modelo de IA configurado não foi encontrado. Verifique ANTHROPIC_MODEL nas variáveis do Netlify.");
+      return fail(id, "ai_model", `A Anthropic não encontrou o modelo configurado (HTTP 404): ${detail || "sem detalhes"}. Verifique ANTHROPIC_MODEL e a disponibilidade do modelo para esta chave.`);
     if (status === 413)
       return fail(id, "ai_payload", "A fatura é muito grande para processamento. Envie menos páginas ou imagens.");
     if (status === 529 || status === 503)
