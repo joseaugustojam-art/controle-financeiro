@@ -345,6 +345,18 @@ async function acesso(){
  }catch(e){$('#warn').hidden=false}
  draw();setTimeout(()=>{try{$('#v').classList.remove('anim')}catch(e){}},900);})();
 </script><script>
+function cfShowSyncStatus(mode, message) {
+  const w = document.getElementById('warn');
+  if (!w) return;
+  if (mode === 'online') { w.hidden = true; return; }
+  w.hidden = false;
+  w.className = mode === 'conflict' ? 'card r' : 'card';
+  w.textContent = message || (mode === 'offline' ? 'Modo offline: seus dados ficam salvos neste aparelho e serão sincronizados quando a internet voltar.' : 'Sincronização pausada para proteger seus dados.');
+}
+window.addEventListener('cf-sync-status', e => cfShowSyncStatus(e.detail.mode, e.detail.message));
+if (window.CFOFFLINE) cfShowSyncStatus('offline', 'Modo offline: dados salvos neste aparelho. Novos lançamentos serão sincronizados quando a internet voltar.');
+if (window.CFSYNC_CONFLICT) cfShowSyncStatus('conflict', 'Há alterações concorrentes. Seus dados locais foram preservados e a sincronização foi pausada para evitar perda de informações.');
+</script><script>
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch(() => {
